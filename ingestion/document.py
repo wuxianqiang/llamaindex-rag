@@ -4,6 +4,8 @@ import re
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
+from llama_index.core import Document as LlamaDocument
+
 
 def make_doc_id(url: str) -> str:
     path = urlparse(url).path.rstrip("/")
@@ -16,6 +18,7 @@ def build_document(
     fetch_method: str,
     raw_html_path: str,
 ) -> dict:
+    """Build the project's normalized, serialization-friendly document."""
     doc_id = make_doc_id(parsed["url"])
     canonical = json.dumps(
         {
@@ -45,3 +48,21 @@ def build_document(
         "crawled_at": datetime.now(timezone.utc).isoformat(),
         "source_domain": urlparse(parsed["url"]).netloc,
     }
+
+
+def to_llama_document(data: dict) -> LlamaDocument:
+    """Convert normalized crawler output into LlamaIndex's canonical Document."""
+    metadata = {
+        key: value
+        for key, value in data.items()
+        if key not in {"content", "sections", "raw_html_path"}
+        and value is not None
+    }
+    metadata["sections"] = data["sections"]
+    metadata["raw_html_path"] = data["raw_html_path"]
+
+    return LlamaDocument(
+        id_=data["doc_id"],
+        text=data["content"],
+        metadata=metadata,
+    )
