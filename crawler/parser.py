@@ -15,6 +15,9 @@ CONTENT_SELECTORS = [
     ".content",
 ]
 
+HEADING_TAGS = {"h1", "h2", "h3", "h4"}
+CONTENT_TAGS = {"p", "pre", "table", "ul", "ol", "blockquote", "dl"}
+
 
 def choose_content_root(soup: BeautifulSoup) -> Tag:
     for selector in CONTENT_SELECTORS:
@@ -48,25 +51,43 @@ def table_to_dict(table: Tag) -> dict[str, Any]:
     return {"headers": headers, "rows": body_rows}
 
 
-def extract_sections(root: Tag) -> list[dict[str, Any]]:
-    sections: list[dict[str, Any]] = []
-    current: dict[str, Any] = {
-        "heading": "",
-        "level": 0,
+def _new_section(heading: str = "", level: int = 0) -> dict[str, Any]:
+    return {
+        "heading": heading,
+        "level": level,
         "paragraphs": [],
         "tables": [],
         "code_blocks": [],
     }
 
+
+def _has_content(section: dict[str, Any]) -> bool:
+    return bool(
+        section["paragraphs"] or section["tables"] or section["code_blocks"]
+    )
+
+
+def _append_text(section: dict[str, Any], text: str) -> None:
+    text = normalize_text(text)
+    if text:
+        section["paragraphs"].append(text)
+
+
+def extract_sections(root: Tag) -> list[dict[str, Any]]:
+    """Split by every heading and attach the following content to that heading.
+
+    Heading depth does not determine whether a heading starts a new section:
+    h1-h4 are all boundaries. If a heading is followed by layout wrappers or
+    empty nodes, keep scanning in document order until actual content appears.
+    A later heading always starts its own section, even if the previous one is
+    empty. This preserves API signatures, return values, and parameter headings
+    as independently retrievable units.
+    """
+    sections: list[dict[str, Any]] = []
+    current = _new_section()
+
     def flush() -> None:
-        if any(
-            [
-                current["heading"],
-                current["paragraphs"],
-                current["tables"],
-                current["code_blocks"],
-            ]
-        ):
+        if current["heading"] or _has_content(current):
             sections.append(
                 {
                     "heading": current["heading"],
@@ -77,34 +98,34 @@ def extract_sections(root: Tag) -> list[dict[str, Any]]:
                 }
             )
 
-    # Process elements in document order so code and tables remain near their headings.
+    # Include common content containers used by documentation sites. A div or
+    # span is treated as content only when it has no nested content block, to
+    # avoid duplicating the text of its descendants.
     for element in root.find_all(
-        ["h1", "h2", "h3", "h4", "p", "pre", "table", "ul", "ol"],
+        [
+            "h1", "h2", "h3", "h4", "p", "pre", "table", "ul", "ol",
+            "blockquote", "dl", "div", "span",
+        ],
         recursive=True,
     ):
-        if element.name in {"h1", "h2", "h3", "h4"}:
-            heading_level = int(element.name[1])
-            heading_text = element.get_text(" ", strip=True)
+        if element.name in HEADING_TAGS:
+            flush()
+            current = _new_section(
+                element.get_text(" ", strip=True), int(element.name[1])
+            )
+            continue
 
-            # A deeper heading belongs to the current section's body.
-            # A same-level or higher-level heading starts a new section.
-            if current["level"] == 0 or heading_level <= current["level"]:
-                flush()
-                current = {
-                    "heading": heading_text,
-                    "level": heading_level,
-                    "paragraphs": [],
-                    "tables": [],
-                    "code_blocks": [],
-                }
-            else:
-                current["paragraphs"].append(
-                    f"{'#' * heading_level} {heading_text}"
-                )
-        elif element.name == "p":
+        if element.name in {"div", "span"}:
+            if element.find(list(HEADING_TAGS | CONTENT_TAGS)):
+                continue
+            # Avoid collecting layout-only or whitespace wrappers.
             text = element.get_text(" ", strip=True)
             if text:
-                current["paragraphs"].append(text)
+                _append_text(current, text)
+            continue
+
+        if element.name == "p":
+            _append_text(current, element.get_text(" ", strip=True))
         elif element.name == "pre":
             code = element.get_text("\n", strip=False).strip()
             if code:
@@ -120,7 +141,17 @@ def extract_sections(root: Tag) -> list[dict[str, Any]]:
             ]
             items = [item for item in items if item]
             if items:
-                current["paragraphs"].append("\n".join(f"- {item}" for item in items))
+                _append_text(current, "\n".join(f"- {item}" for item in items))
+        elif element.name == "blockquote":
+            _append_text(current, element.get_text(" ", strip=True))
+        elif element.name == "dl":
+            terms = []
+            for child in element.find_all(["dt", "dd"], recursive=False):
+                value = child.get_text(" ", strip=True)
+                if value:
+                    terms.append(value)
+            if terms:
+                _append_text(current, "\n".join(terms))
 
     flush()
     return sections
