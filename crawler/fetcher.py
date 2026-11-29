@@ -12,8 +12,8 @@ logger = logging.getLogger(__name__)
 class EncodingAwareWebPageReader(SimpleWebPageReader):
     """SimpleWebPageReader-compatible reader with explicit HTML decoding.
 
-    The upstream reader currently reads response.text directly. If a server
-    sends an incorrect or missing charset, Chinese HTML can be decoded badly
+    The upstream reader reads response.text directly. If a server sends an
+    incorrect or missing charset, Chinese HTML can be decoded incorrectly
     before our parser receives it.
     """
 
@@ -21,8 +21,6 @@ class EncodingAwareWebPageReader(SimpleWebPageReader):
         super().__init__(
             html_to_text=False,
             metadata_fn=lambda url: {"source_url": url},
-            timeout=60,
-            fail_on_error=True,
         )
 
     @staticmethod
@@ -60,6 +58,7 @@ class EncodingAwareWebPageReader(SimpleWebPageReader):
                 len(html),
                 response.encoding or response.apparent_encoding,
             )
+            response.close()
 
         return documents
 
