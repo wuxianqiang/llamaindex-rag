@@ -4,7 +4,7 @@ Python + LlamaIndex + Milvus RAG project. The current phase implements a static-
 
 ## Current ingestion architecture
 
-1. **Read HTML** with LlamaIndex `SimpleWebPageReader` (`html_to_text=False`) so the original HTML remains available.
+1. **Read HTML** with an encoding-aware reader that follows the LlamaIndex `SimpleWebPageReader` interface. It detects HTML encoding from the response bytes and HTML declarations before creating a LlamaIndex `Document`.
 2. **Parse structure** with BeautifulSoup + lxml, preserving heading levels, paragraphs, tables, lists, and code examples.
 3. **Normalize metadata** and calculate a SHA-256 content hash.
 4. **Convert to LlamaIndex Document** for later node parsing, embedding, and indexing.
@@ -29,20 +29,20 @@ python main.py
 - `llama-index-core`
 - `llama-index-readers-web`
 - `html2text` (required by the reader package initialization)
-- `beautifulsoup4` + `lxml`
-- `requests` (used internally by the reader)
+- `beautifulsoup4` + `lxml` (including `UnicodeDammit` for HTML charset detection)
+- `requests`
 
 ## Output
 
-- `data/raw/ks.canIUse.html`: original HTML returned by the reader.
+- `data/raw/ks.canIUse.html`: decoded original HTML returned by the reader.
 - `data/processed/ks.canIUse.json`: normalized project document with sections and source metadata.
 - `data/processed/ks.canIUse.llama.json`: serialized LlamaIndex `Document`.
 
 ## Design notes
 
+- The upstream `SimpleWebPageReader` uses `requests.Response.text` directly. A server's incorrect or missing charset can therefore corrupt Chinese text before downstream parsing. Our reader-compatible subclass decodes response bytes with BeautifulSoup's `UnicodeDammit`, with Requests' detected encoding as a fallback.
 - `html_to_text=False` is important: converting HTML to plain text before parsing would discard DOM details needed to preserve API tables and code blocks.
 - The normalized JSON remains the project's auditable source format; the LlamaIndex `Document` is the handoff format for downstream LlamaIndex components.
-- `SimpleWebPageReader` is intentionally a lightweight reader. If you later need custom request headers, retry policies, strict HTTP status handling, or fine-grained timeout control, use a custom Requests-based reader while keeping the same parser and `to_llama_document()` conversion.
 - No Milvus, embeddings, or LLM calls are enabled in this ingestion phase.
 
 Respect the source website's terms and reasonable request rates.
