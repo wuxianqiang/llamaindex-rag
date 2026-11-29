@@ -146,14 +146,14 @@ def parse_html(html: str, url: str) -> dict[str, Any]:
     content = normalize_text("\n\n".join(content_parts))
     full_text = root.get_text("\n", strip=True)
 
-    updated_match = re.search(r"更新时间[：:]\\s*([^\\n]+)", full_text)
+    updated_match = re.search(r"更新时间[：:]\s*([^\n]+)", full_text)
     base_match = re.search(
-        r"基础库\\s*([0-9]+(?:\\.[0-9]+)+)\\s*开始支持", full_text
+        r"基础库\s*([0-9]+(?:\\.[0-9]+)+)\s*开始支持", full_text
     )
     devtools_match = re.search(
-        r"开发者工具\\s*([0-9]+(?:\\.[0-9]+)+)\\s*开始支持", full_text
+        r"开发者工具\s*([0-9]+(?:\\.[0-9]+)+)\s*开始支持", full_text
     )
-    signature_match = re.search(r"(canIUse\\s*\\([^\\n]+)", full_text)
+    signature_match = re.search(r"(canIUse\s*\\([^\n]+)", full_text)
 
     return {
         "title": title.strip(),
