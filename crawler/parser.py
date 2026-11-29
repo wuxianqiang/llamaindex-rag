@@ -73,12 +73,12 @@ def _append_text(section: dict[str, Any], text: str) -> None:
 
 
 def extract_sections(root: Tag) -> list[dict[str, Any]]:
-    """Split at every heading and collect following content until next heading.
+    """Split content by heading groups.
 
-    Heading depth is metadata only; h1-h4 all start independent sections.
-    Empty layout wrappers are skipped naturally while scanning document order.
-    A heading with no content before the next heading remains an empty section,
-    rather than absorbing the next heading and losing its independent identity.
+    The first heading in a consecutive heading group is the section title.
+    Further headings before the first content element are treated as content
+    inside that section. Once content has started, the next heading starts a
+    new section.
     """
     sections: list[dict[str, Any]] = []
     current = _new_section()
@@ -103,8 +103,19 @@ def extract_sections(root: Tag) -> list[dict[str, Any]]:
         recursive=True,
     ):
         if element.name in HEADING_TAGS:
-            flush()
-            current = _new_section(element.get_text(" ", strip=True), int(element.name[1]))
+            heading_text = element.get_text(" ", strip=True)
+
+            if current["heading"] and _has_content(current):
+                flush()
+                current = _new_section(heading_text, int(element.name[1]))
+            elif current["heading"]:
+                # Consecutive headings: keep the first as the section title
+                # and move subsequent heading text into the section content.
+                _append_text(current, heading_text)
+            else:
+                if _has_content(current):
+                    flush()
+                current = _new_section(heading_text, int(element.name[1]))
             continue
 
         if element.name in WRAPPER_TAGS:
