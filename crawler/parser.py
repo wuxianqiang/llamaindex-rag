@@ -17,6 +17,7 @@ CONTENT_SELECTORS = [
 
 HEADING_TAGS = {"h1", "h2", "h3", "h4"}
 CONTENT_TAGS = {"p", "pre", "table", "ul", "ol", "blockquote", "dl"}
+WRAPPER_TAGS = {"div", "span"}
 
 
 def choose_content_root(soup: BeautifulSoup) -> Tag:
@@ -62,9 +63,7 @@ def _new_section(heading: str = "", level: int = 0) -> dict[str, Any]:
 
 
 def _has_content(section: dict[str, Any]) -> bool:
-    return bool(
-        section["paragraphs"] or section["tables"] or section["code_blocks"]
-    )
+    return bool(section["paragraphs"] or section["tables"] or section["code_blocks"])
 
 
 def _append_text(section: dict[str, Any], text: str) -> None:
@@ -74,14 +73,12 @@ def _append_text(section: dict[str, Any], text: str) -> None:
 
 
 def extract_sections(root: Tag) -> list[dict[str, Any]]:
-    """Split by every heading and attach the following content to that heading.
+    """Split at every heading and collect following content until next heading.
 
-    Heading depth does not determine whether a heading starts a new section:
-    h1-h4 are all boundaries. If a heading is followed by layout wrappers or
-    empty nodes, keep scanning in document order until actual content appears.
-    A later heading always starts its own section, even if the previous one is
-    empty. This preserves API signatures, return values, and parameter headings
-    as independently retrievable units.
+    Heading depth is metadata only; h1-h4 all start independent sections.
+    Empty layout wrappers are skipped naturally while scanning document order.
+    A heading with no content before the next heading remains an empty section,
+    rather than absorbing the next heading and losing its independent identity.
     """
     sections: list[dict[str, Any]] = []
     current = _new_section()
@@ -98,9 +95,6 @@ def extract_sections(root: Tag) -> list[dict[str, Any]]:
                 }
             )
 
-    # Include common content containers used by documentation sites. A div or
-    # span is treated as content only when it has no nested content block, to
-    # avoid duplicating the text of its descendants.
     for element in root.find_all(
         [
             "h1", "h2", "h3", "h4", "p", "pre", "table", "ul", "ol",
@@ -110,21 +104,17 @@ def extract_sections(root: Tag) -> list[dict[str, Any]]:
     ):
         if element.name in HEADING_TAGS:
             flush()
-            current = _new_section(
-                element.get_text(" ", strip=True), int(element.name[1])
-            )
+            current = _new_section(element.get_text(" ", strip=True), int(element.name[1]))
             continue
 
-        if element.name in {"div", "span"}:
-            if element.find(list(HEADING_TAGS | CONTENT_TAGS)):
+        if element.name in WRAPPER_TAGS:
+            # Only consume the deepest wrapper; its parent will otherwise
+            # contain the same text and cause duplicate chunks.
+            nested_tags = list(HEADING_TAGS | CONTENT_TAGS | WRAPPER_TAGS)
+            if element.find(nested_tags):
                 continue
-            # Avoid collecting layout-only or whitespace wrappers.
-            text = element.get_text(" ", strip=True)
-            if text:
-                _append_text(current, text)
-            continue
-
-        if element.name == "p":
+            _append_text(current, element.get_text(" ", strip=True))
+        elif element.name == "p":
             _append_text(current, element.get_text(" ", strip=True))
         elif element.name == "pre":
             code = element.get_text("\n", strip=False).strip()
@@ -172,9 +162,7 @@ def parse_html(html: str, url: str) -> dict[str, Any]:
 
     for section in sections:
         if section["heading"]:
-            content_parts.append(
-                f"{'#' * max(1, section['level'])} {section['heading']}"
-            )
+            content_parts.append(f"{'#' * max(1, section['level'])} {section['heading']}")
         if section["text"]:
             content_parts.append(section["text"])
         for table in section["tables"]:
@@ -188,12 +176,8 @@ def parse_html(html: str, url: str) -> dict[str, Any]:
     full_text = root.get_text("\n", strip=True)
 
     updated_match = re.search(r"更新时间[：:]\s*([^\n]+)", full_text)
-    base_match = re.search(
-        r"基础库\s*([0-9]+(?:\.[0-9]+)+)\s*开始支持", full_text
-    )
-    devtools_match = re.search(
-        r"开发者工具\s*([0-9]+(?:\.[0-9]+)+)\s*开始支持", full_text
-    )
+    base_match = re.search(r"基础库\s*([0-9]+(?:\.[0-9]+)+)\s*开始支持", full_text)
+    devtools_match = re.search(r"开发者工具\s*([0-9]+(?:\.[0-9]+)+)\s*开始支持", full_text)
     signature_match = re.search(r"(canIUse\s*\([^\n]+)", full_text)
 
     return {
