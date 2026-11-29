@@ -83,14 +83,24 @@ def extract_sections(root: Tag) -> list[dict[str, Any]]:
         recursive=True,
     ):
         if element.name in {"h1", "h2", "h3", "h4"}:
-            flush()
-            current = {
-                "heading": element.get_text(" ", strip=True),
-                "level": int(element.name[1]),
-                "paragraphs": [],
-                "tables": [],
-                "code_blocks": [],
-            }
+            heading_level = int(element.name[1])
+            heading_text = element.get_text(" ", strip=True)
+
+            # A deeper heading belongs to the current section's body.
+            # A same-level or higher-level heading starts a new section.
+            if current["level"] == 0 or heading_level <= current["level"]:
+                flush()
+                current = {
+                    "heading": heading_text,
+                    "level": heading_level,
+                    "paragraphs": [],
+                    "tables": [],
+                    "code_blocks": [],
+                }
+            else:
+                current["paragraphs"].append(
+                    f"{'#' * heading_level} {heading_text}"
+                )
         elif element.name == "p":
             text = element.get_text(" ", strip=True)
             if text:
