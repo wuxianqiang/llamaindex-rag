@@ -51,15 +51,18 @@ def build_document(
 
 
 def to_llama_document(data: dict) -> LlamaDocument:
-    """Convert normalized crawler output into LlamaIndex's canonical Document."""
+    """Convert normalized crawler output into LlamaIndex's canonical Document.
+
+    Keep metadata values scalar so downstream node parsing and embedding
+    components can consume them consistently. Detailed sections stay in the
+    normalized JSON and in the document text, not nested metadata.
+    """
     metadata = {
         key: value
         for key, value in data.items()
         if key not in {"content", "sections", "raw_html_path"}
         and value is not None
     }
-    metadata["sections"] = data["sections"]
-    metadata["raw_html_path"] = data["raw_html_path"]
 
     return LlamaDocument(
         id_=data["doc_id"],
