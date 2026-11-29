@@ -1,40 +1,38 @@
 import logging
+from typing import Any
 
-import requests
-
-from config.settings import REQUEST_TIMEOUT, USER_AGENT
+from llama_index.readers.web import SimpleWebPageReader
 
 logger = logging.getLogger(__name__)
 
 
 class WebFetcher:
-    """Fetch pre-rendered SSG pages over HTTP; no browser automation."""
+    """Fetch pre-rendered SSG HTML through LlamaIndex's official web reader.
+
+    html_to_text=False is intentional: the BeautifulSoup parser needs the
+    original HTML so it can preserve heading levels, tables, and code blocks.
+    """
 
     def __init__(self) -> None:
-        self.session = requests.Session()
-        self.session.headers.update(
-            {
-                "User-Agent": USER_AGENT,
-                "Accept": "text/html,application/xhtml+xml",
-                "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
-            }
+        self.reader = SimpleWebPageReader(
+            html_to_text=False,
+            metadata_fn=lambda url: {"source_url": url},
         )
 
     def fetch(self, url: str) -> str:
-        response = self.session.get(url, timeout=REQUEST_TIMEOUT)
-        response.raise_for_status()
+        documents = self.reader.load_data([url])
+        if not documents:
+            raise RuntimeError(f"SimpleWebPageReader returned no document: {url}")
 
-        # Let requests detect the response encoding, with UTF-8 as fallback.
-        response.encoding = response.apparent_encoding or "utf-8"
-        html = response.text
-
+        html = documents[0].text
         if not html or len(html) < 500:
             raise ValueError(
                 f"Fetched HTML is unexpectedly short ({len(html)} characters): {url}"
             )
 
-        logger.info("Fetched %s (%d chars)", url, len(html))
+        logger.info("Fetched %s (%d chars) with SimpleWebPageReader", url, len(html))
         return html
 
     def close(self) -> None:
-        self.session.close()
+        # SimpleWebPageReader manages its own requests internally.
+        return None
